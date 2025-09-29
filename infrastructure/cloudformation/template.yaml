@@ -1,0 +1,148 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+
+Globals:
+  Function:
+    Timeout: 30
+    Runtime: python3.9
+    Environment:
+      Variables:
+        BUCKET_NAME: !Ref ImageBucket
+
+Resources:
+  # S3 Bucket
+  ImageBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: clothing-size-images
+      CorsConfiguration:
+        CorsRules:
+          - AllowedHeaders: ['*']
+            AllowedMethods: [GET, PUT, POST]
+            AllowedOrigins: ['*']
+  
+  # DynamoDB Tables
+  MeasurementsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: user-measurements
+      AttributeDefinitions:
+        - AttributeName: user_id
+          AttributeType: S
+        - AttributeName: timestamp
+          AttributeType: S
+      KeySchema:
+        - AttributeName: user_id
+          KeyType: HASH
+        - AttributeName: timestamp
+          KeyType: RANGE
+      BillingMode: PAY_PER_REQUEST
+  
+  SizeChartsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: size-charts
+      AttributeDefinitions:
+        - AttributeName: brand_id
+          AttributeType: S
+        - AttributeName: category
+          AttributeType: S
+      KeySchema:
+        - AttributeName: brand_id
+          KeyType: HASH
+        - AttributeName: category
+          KeyType: RANGE
+      BillingMode: PAY_PER_REQUEST
+  
+  # Lambda Functions
+  UploadHandlerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: upload-handler
+      CodeUri: backend/lambdas/upload_handler/
+      Handler: index.lambda_handler
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref ImageBucket
+        - LambdaInvokePolicy:
+            FunctionName: measurement-processor
+      Events:
+        ApiEvent:
+          Type: Api
+          Properties:
+            Path: /upload
+            Method: POST
+            RestApiId: !Ref ApiGateway
+        ApiOptionsEvent:
+          Type: Api
+          Properties:
+            Path: /upload
+            Method: OPTIONS
+            RestApiId: !Ref ApiGateway
+  
+  MeasurementProcessorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: measurement-processor
+      CodeUri: backend/lambdas/measurement_processor/
+      Handler: index.lambda_handler
+      MemorySize: 3008
+      Timeout: 60
+      Layers:
+        - !Ref MediaPipeLayer
+      Policies:
+        - S3ReadPolicy:
+            BucketName: !Ref ImageBucket
+        - DynamoDBCrudPolicy:
+            TableName: !Ref MeasurementsTable
+        - LambdaInvokePolicy:
+            FunctionName: size-recommender
+  
+  SizeRecommenderFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: size-recommender
+      CodeUri: backend/lambdas/size_recommender/
+      Handler: index.lambda_handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref SizeChartsTable
+  
+  # Lambda Layer for MediaPipe
+  MediaPipeLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      LayerName: mediapipe-layer
+      ContentUri: layers/mediapipe/
+      CompatibleRuntimes:
+        - python3.9
+  
+  # API Gateway
+  ApiGateway:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: prod
+      Cors:
+        AllowMethods: "'GET,POST,PUT,DELETE,OPTIONS'"
+        AllowHeaders: "'Content-Type,Authorization,X-Requested-With,Accept,X-Api-Key'"
+        AllowOrigin: "'*'"
+        AllowCredentials: false
+        MaxAge: "'86400'"
+      GatewayResponses:
+        DEFAULT_4XX:
+          ResponseParameters:
+            Headers:
+              Access-Control-Allow-Origin: "'*'"
+              Access-Control-Allow-Headers: "'Content-Type,Authorization,X-Requested-With,Accept'"
+              Access-Control-Allow-Methods: "'GET,POST,PUT,DELETE,OPTIONS'"
+        DEFAULT_5XX:
+          ResponseParameters:
+            Headers:
+              Access-Control-Allow-Origin: "'*'"
+              Access-Control-Allow-Headers: "'Content-Type,Authorization,X-Requested-With,Accept'"
+              Access-Control-Allow-Methods: "'GET,POST,PUT,DELETE,OPTIONS'"
+
+Outputs:
+  ApiUrl:
+    Description: API Gateway endpoint URL
+    Value: !Sub 'https://${ApiGateway}.execute-api.${AWS::Region}.amazonaws.com/prod/'
