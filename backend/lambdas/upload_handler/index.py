@@ -36,11 +36,16 @@ def lambda_handler(event, context):
         }
 
     try:
-        # Parse request body
+        # Parse request body - simplified for photo-only upload
         body = json.loads(event['body'])
         image_data = body['image']  # Base64 encoded image
-        user_height = body.get('height_cm', 170)  # User's height for scale
         user_id = body.get('user_id', 'anonymous')
+
+        # Auto-detect height and other parameters from photo analysis
+        # Set reasonable defaults that will be refined by image analysis
+        estimated_height = 170  # Will be estimated from image proportions
+        gender = 'unisex'  # Will be detected from image if possible
+        user_context = {'auto_detected': True}
 
         # Decode base64 image
         image_bytes = base64.b64decode(image_data)
@@ -58,34 +63,66 @@ def lambda_handler(event, context):
             ContentType='image/jpeg',
             Metadata={
                 'user_id': user_id,
-                'height_cm': str(user_height),
+                'estimated_height_cm': str(estimated_height),
+                'auto_detected': 'true',
                 'upload_time': timestamp
             }
         )
 
-        # Trigger measurement processor
+        # Trigger measurement processor with auto-detection parameters
         processor_payload = {
             'bucket': BUCKET_NAME,
             'key': image_key,
-            'user_height': user_height,
-            'user_id': user_id
+            'user_height': estimated_height,  # Will be refined by image analysis
+            'user_id': user_id,
+            'gender': gender,
+            'user_context': user_context,
+            'auto_detect': True  # Flag to enable auto-detection
         }
 
-        lambda_client.invoke(
+        # Invoke measurement processor synchronously to get results
+        response = lambda_client.invoke(
             FunctionName=PROCESSOR_LAMBDA,
-            InvocationType='Event',
+            InvocationType='RequestResponse',  # Synchronous
             Payload=json.dumps(processor_payload)
         )
 
-        return {
-            'statusCode': 200,
-            'headers': get_cors_headers(),
-            'body': json.dumps({
-                'message': 'Image uploaded successfully',
-                'image_id': image_id,
-                'status': 'processing'
-            })
-        }
+        # Parse the measurement processor response
+        result = json.loads(response['Payload'].read())
+
+        if result.get('statusCode') == 200:
+            # Extract the actual result body
+            result_body = json.loads(result['body'])
+
+            # Parse the nested recommendation response
+            recommendation_data = result_body.get('recommendation')
+            if recommendation_data and recommendation_data.get('body'):
+                recommendation_details = json.loads(recommendation_data['body'])
+            else:
+                recommendation_details = {}
+
+            return {
+                'statusCode': 200,
+                'headers': get_cors_headers(),
+                'body': json.dumps({
+                    'message': 'Image processed successfully',
+                    'image_id': image_id,
+                    'measurements': result_body.get('measurements'),
+                    'confidence': result_body.get('confidence'),
+                    'recommendation': recommendation_details,  # Flattened recommendation
+                    'quality_info': result_body.get('quality_info')
+                })
+            }
+        else:
+            # If processing failed, return error
+            return {
+                'statusCode': 500,
+                'headers': get_cors_headers(),
+                'body': json.dumps({
+                    'error': 'Image processing failed',
+                    'details': result
+                })
+            }
 
     except Exception as e:
         return {

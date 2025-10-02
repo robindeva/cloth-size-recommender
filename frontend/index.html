@@ -329,6 +329,51 @@
             50% { opacity: 0.5; }
         }
 
+        .brand-card {
+            background: white;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            padding: 12px;
+            text-align: center;
+            transition: all 0.3s;
+        }
+
+        .brand-card:hover {
+            border-color: #667eea;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.2);
+        }
+
+        .brand-name {
+            font-weight: bold;
+            color: #333;
+            font-size: 14px;
+            margin-bottom: 8px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .brand-sizes {
+            display: flex;
+            justify-content: space-around;
+            margin-bottom: 8px;
+        }
+
+        .brand-size {
+            background: #667eea;
+            color: white;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+
+        .brand-note {
+            font-size: 11px;
+            color: #666;
+            font-style: italic;
+        }
+
         @media (max-width: 600px) {
             .header h1 {
                 font-size: 2em;
@@ -347,11 +392,6 @@
         </div>
 
         <div class="card">
-            <div class="input-group">
-                <label for="height">Your Height (in cm)</label>
-                <input type="number" id="height" min="100" max="250" value="170" placeholder="Enter your height in centimeters">
-            </div>
-
             <div class="upload-area" id="uploadArea">
                 <div class="upload-icon">📷</div>
                 <div class="upload-text">
@@ -377,10 +417,20 @@
         </div>
 
         <div class="card results" id="resultsCard">
-            <h2 style="text-align: center; margin-bottom: 20px; color: #333;">Your Size Recommendation</h2>
-            
+            <h2 style="text-align: center; margin-bottom: 20px; color: #333;">Your Size Recommendations</h2>
+
+            <div style="display: flex; justify-content: space-around; margin-bottom: 20px;">
+                <div style="text-align: center;">
+                    <h3 style="color: #333; margin-bottom: 10px;">👔 Shirt Size</h3>
+                    <div class="size-badge" id="shirtSize">-</div>
+                </div>
+                <div style="text-align: center;">
+                    <h3 style="color: #333; margin-bottom: 10px;">👖 Pant Size</h3>
+                    <div class="size-badge" id="pantSize">-</div>
+                </div>
+            </div>
+
             <div style="text-align: center;">
-                <div class="size-badge" id="recommendedSize">-</div>
                 <div class="confidence-meter">
                     <div class="confidence-fill" id="confidenceFill" style="width: 0%;">0%</div>
                 </div>
@@ -388,6 +438,19 @@
             </div>
 
             <div id="alternativeSizes" class="alternative-sizes"></div>
+
+            <div id="brandRecommendations" style="margin-top: 20px; padding: 15px; background: #f0f8ff; border-radius: 8px; display: none;">
+                <h3 style="margin: 0 0 15px 0; color: #333; font-size: 16px;">🏪 Brand-Specific Recommendations</h3>
+                <div class="brand-grid" id="brandGrid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px;">
+                </div>
+            </div>
+
+            <div id="aiAnalysis" style="margin-top: 20px; padding: 15px; background: #f8f9ff; border-radius: 8px; display: none;">
+                <h3 style="margin: 0 0 10px 0; color: #333; font-size: 16px;">🤖 AI Analysis</h3>
+                <div id="detailedAnalysis" style="color: #666; font-size: 14px;"></div>
+                <div id="fitRecommendations" style="margin-top: 10px; color: #666; font-size: 14px;"></div>
+                <div id="specialConsiderations" style="margin-top: 10px; color: #666; font-size: 14px;"></div>
+            </div>
 
             <h3 style="margin-top: 30px; margin-bottom: 15px; color: #333;">Your Measurements (cm)</h3>
             <div class="measurements-grid" id="measurementsGrid"></div>
@@ -481,11 +544,7 @@
                 return;
             }
 
-            const height = document.getElementById('height').value;
-            if (!height || height < 100 || height > 250) {
-                showError('Please enter a valid height between 100 and 250 cm');
-                return;
-            }
+            // No personal information required - system will auto-detect from photo
 
             // Hide previous results
             document.getElementById('resultsCard').style.display = 'none';
@@ -505,7 +564,6 @@
                     },
                     body: JSON.stringify({
                         image: imageBase64,
-                        height_cm: parseInt(height),
                         user_id: 'web_user_' + Date.now()
                     })
                 });
@@ -517,6 +575,7 @@
                 }
 
                 // Check if we have the recommendation in the response
+                console.log('API Response:', data);
                 if (data.recommendation) {
                     // Use actual API response
                     displayResults(data.recommendation);
@@ -531,22 +590,7 @@
                     };
                     displayResults(results);
                 } else {
-                    // Fallback for POC
-                    const mockResults = {
-                        recommended_size: 'L',
-                        confidence: 87.5,
-                        explanation: 'Based on your measurements, size L provides the best fit.',
-                        alternative_sizes: ['M', 'XL'],
-                        measurements: {
-                            chest: 102.5,
-                            waist: 85.3,
-                            hips: 98.7,
-                            shoulder: 45.2,
-                            inseam: 81.4,
-                            arm_length: 62.1
-                        }
-                    };
-                    displayResults(mockResults);
+                    throw new Error('No recommendation or measurements received from API');
                 }
                 
                 // Update API status to connected
@@ -588,8 +632,9 @@
             document.getElementById('loadingCard').style.display = 'none';
             analyzeBtn.disabled = false;
             
-            // Display results
-            document.getElementById('recommendedSize').textContent = results.recommended_size;
+            // Display shirt and pant sizes
+            document.getElementById('shirtSize').textContent = results.shirt_size || results.recommended_size || 'L';
+            document.getElementById('pantSize').textContent = results.pant_size || results.recommended_size || 'L';
             document.getElementById('confidenceFill').style.width = results.confidence + '%';
             document.getElementById('confidenceFill').textContent = Math.round(results.confidence) + '%';
             document.getElementById('explanation').textContent = results.explanation;
@@ -616,7 +661,94 @@
                 `;
                 measurementsGrid.appendChild(measurementEl);
             });
-            
+
+            // Display Brand Recommendations if available
+            if (results.brand_recommendations) {
+                const brandRecommendationsSection = document.getElementById('brandRecommendations');
+                const brandGrid = document.getElementById('brandGrid');
+                brandGrid.innerHTML = '';
+
+                Object.entries(results.brand_recommendations).forEach(([brand, recommendation]) => {
+                    const brandCard = document.createElement('div');
+                    brandCard.className = 'brand-card';
+                    brandCard.innerHTML = `
+                        <div class="brand-name">${brand}</div>
+                        <div class="brand-sizes">
+                            <div class="brand-size">👔 ${recommendation.shirt}</div>
+                            <div class="brand-size">👖 ${recommendation.pant}</div>
+                        </div>
+                        <div class="brand-note">${recommendation.note}</div>
+                    `;
+                    brandGrid.appendChild(brandCard);
+                });
+
+                brandRecommendationsSection.style.display = 'block';
+            }
+
+            // Display AI Analysis if available
+            if (results.fit_analysis || results.detailed_analysis || results.fit_recommendations || results.special_considerations) {
+                const aiAnalysisSection = document.getElementById('aiAnalysis');
+                aiAnalysisSection.style.display = 'block';
+
+                // Enhanced fit analysis from new structure
+                if (results.fit_analysis && typeof results.fit_analysis === 'object') {
+                    const detailedAnalysisEl = document.getElementById('detailedAnalysis');
+                    let analysisHTML = '<strong>Detailed Fit Analysis:</strong><br>';
+
+                    if (results.fit_analysis.shirt) {
+                        analysisHTML += '<strong>👔 Shirt Analysis:</strong><br>';
+                        Object.entries(results.fit_analysis.shirt).forEach(([key, value]) => {
+                            if (key !== 'recommendation' && value) {
+                                analysisHTML += `• <strong>${key.charAt(0).toUpperCase() + key.slice(1)}:</strong> ${value}<br>`;
+                            }
+                        });
+                    }
+
+                    if (results.fit_analysis.pants) {
+                        analysisHTML += '<br><strong>👖 Pants Analysis:</strong><br>';
+                        Object.entries(results.fit_analysis.pants).forEach(([key, value]) => {
+                            if (key !== 'recommendation' && value) {
+                                analysisHTML += `• <strong>${key.charAt(0).toUpperCase() + key.slice(1)}:</strong> ${value}<br>`;
+                            }
+                        });
+                    }
+
+                    if (results.fit_analysis.overall) {
+                        analysisHTML += `<br><strong>Overall Assessment:</strong><br>${results.fit_analysis.overall}`;
+                    }
+
+                    detailedAnalysisEl.innerHTML = analysisHTML;
+                }
+
+                // Fallback for older detailed_analysis structure
+                else if (results.detailed_analysis && typeof results.detailed_analysis === 'object') {
+                    const detailedAnalysisEl = document.getElementById('detailedAnalysis');
+                    let analysisHTML = '<strong>Detailed Fit Analysis:</strong><br>';
+                    Object.entries(results.detailed_analysis).forEach(([key, value]) => {
+                        if (key !== 'overall' && value) {
+                            analysisHTML += `<strong>${key.charAt(0).toUpperCase() + key.slice(1)}:</strong> ${value}<br>`;
+                        }
+                    });
+                    detailedAnalysisEl.innerHTML = analysisHTML;
+                }
+
+                // Fit recommendations
+                if (results.fit_recommendations && typeof results.fit_recommendations === 'object') {
+                    const fitRecommendationsEl = document.getElementById('fitRecommendations');
+                    let fitHTML = '<strong>Fit Style Recommendations:</strong><br>';
+                    Object.entries(results.fit_recommendations).forEach(([style, size]) => {
+                        fitHTML += `<strong>${style.charAt(0).toUpperCase() + style.slice(1)}:</strong> ${size}<br>`;
+                    });
+                    fitRecommendationsEl.innerHTML = fitHTML;
+                }
+
+                // Special considerations
+                if (results.special_considerations) {
+                    const specialConsiderationsEl = document.getElementById('specialConsiderations');
+                    specialConsiderationsEl.innerHTML = `<strong>Special Considerations:</strong><br>${results.special_considerations}`;
+                }
+            }
+
             // Show results
             const resultsCard = document.getElementById('resultsCard');
             resultsCard.style.display = 'block';

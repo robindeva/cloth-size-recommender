@@ -86,10 +86,12 @@ Resources:
       FunctionName: measurement-processor
       CodeUri: backend/lambdas/measurement_processor/
       Handler: index.lambda_handler
+      Runtime: python3.9
       MemorySize: 3008
-      Timeout: 60
-      Layers:
-        - !Ref MediaPipeLayer
+      Timeout: 300
+      Environment:
+        Variables:
+          REKOGNITION_ENABLED: 'true'
       Policies:
         - S3ReadPolicy:
             BucketName: !Ref ImageBucket
@@ -97,6 +99,14 @@ Resources:
             TableName: !Ref MeasurementsTable
         - LambdaInvokePolicy:
             FunctionName: size-recommender
+        - Statement:
+            - Effect: Allow
+              Action:
+                - rekognition:DetectLabels
+                - rekognition:DetectFaces
+                - rekognition:DetectText
+                - rekognition:DetectCustomLabels
+              Resource: '*'
   
   SizeRecommenderFunction:
     Type: AWS::Serverless::Function
@@ -104,18 +114,21 @@ Resources:
       FunctionName: size-recommender
       CodeUri: backend/lambdas/size_recommender/
       Handler: index.lambda_handler
+      Environment:
+        Variables:
+          BEDROCK_ENHANCED: 'true'  # Enable Bedrock enhancement by default
       Policies:
         - DynamoDBReadPolicy:
             TableName: !Ref SizeChartsTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+                - bedrock:InvokeModelWithResponseStream
+              Resource:
+                - !Sub 'arn:aws:bedrock:${AWS::Region}::foundation-model/amazon.nova-lite-v1:0'
   
-  # Lambda Layer for MediaPipe
-  MediaPipeLayer:
-    Type: AWS::Serverless::LayerVersion
-    Properties:
-      LayerName: mediapipe-layer
-      ContentUri: layers/mediapipe/
-      CompatibleRuntimes:
-        - python3.9
+  # No additional layers needed for Rekognition integration
   
   # API Gateway
   ApiGateway:

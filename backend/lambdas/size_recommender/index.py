@@ -1,5 +1,14 @@
 import json
-from size_mapper import SizeMapper
+import os
+import logging
+from bedrock_enhancer import BedrockSizeEnhancer
+
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+# Pure Bedrock AI system - no traditional methods
+logger.info("Size recommender using pure AWS Bedrock AI")
 
 def get_cors_headers():
     """
@@ -15,7 +24,7 @@ def get_cors_headers():
 
 def lambda_handler(event, context):
     """
-    Recommend size based on measurements and handle OPTIONS preflight requests
+    Pure AWS Bedrock AI size recommendation - no traditional fallback
     """
     # Handle OPTIONS preflight request
     if event.get('httpMethod') == 'OPTIONS':
@@ -29,27 +38,42 @@ def lambda_handler(event, context):
         measurements = event['measurements']
         confidence = event.get('confidence', 0)
         gender = event.get('gender', 'unisex')
-        
-        # Initialize size mapper
-        mapper = SizeMapper()
-        
-        # Get size recommendation
-        recommended_size, fit_confidence, explanation = mapper.find_best_size(
-            measurements, gender
-        )
-        
-        # Calculate overall confidence
-        overall_confidence = (confidence * 0.6 + fit_confidence * 0.4)
-        
+        user_context = event.get('user_context', {})
+        user_id = event.get('user_id')
+
+        logger.info(f"Processing AI size recommendation for user {user_id}")
+
+        # Use pure AWS Bedrock AI for size prediction
+        enhancer = BedrockSizeEnhancer()
+
+        # Add gender to user context
+        if gender != 'unisex':
+            user_context['gender'] = gender
+
+        enhanced_result = enhancer.enhanced_size_prediction(measurements, user_context)
+
+        # Calculate overall confidence combining measurement confidence and AI confidence
+        overall_confidence = (confidence * 0.4 + enhanced_result.get('overall_confidence', 80) * 0.6)
+
         response = {
-            'recommended_size': recommended_size,
+            'shirt_size': enhanced_result.get('shirt_size', 'M'),
+            'pant_size': enhanced_result.get('pant_size', 'M'),
             'confidence': round(overall_confidence, 1),
-            'fit_confidence': round(fit_confidence, 1),
-            'explanation': explanation,
+            'shirt_confidence': round(enhanced_result.get('shirt_confidence', 80), 1),
+            'pant_confidence': round(enhanced_result.get('pant_confidence', 80), 1),
+            'fit_confidence': round(enhanced_result.get('overall_confidence', 80), 1),
+            'explanation': enhanced_result['fit_analysis'].get('overall', 'AI-powered size recommendation based on your measurements.'),
+            'fit_analysis': enhanced_result.get('fit_analysis', {}),
+            'detailed_analysis': enhanced_result['fit_analysis'],  # Keep for backward compatibility
             'measurements': measurements,
-            'alternative_sizes': get_alternative_sizes(recommended_size)
+            'alternative_sizes': enhanced_result.get('alternative_sizes', {}).get('shirt_alternatives', []),
+            'alternative_reasoning': enhanced_result.get('alternative_sizes', {}),
+            'fit_recommendations': enhanced_result.get('fit_recommendations', {}),
+            'special_considerations': enhanced_result.get('special_considerations', ''),
+            'brand_recommendations': enhanced_result.get('brand_recommendations', {}),
+            'method': 'bedrock_ai_only'
         }
-        
+
         return {
             'statusCode': 200,
             'headers': get_cors_headers(),
@@ -57,23 +81,15 @@ def lambda_handler(event, context):
         }
 
     except Exception as e:
+        logger.error(f"Bedrock AI recommendation failed: {str(e)}")
         return {
             'statusCode': 500,
             'headers': get_cors_headers(),
-            'body': json.dumps({'error': str(e)})
+            'body': json.dumps({
+                'error': 'AI recommendation failed',
+                'message': str(e),
+                'note': 'Pure AI system requires valid measurements and AI service availability'
+            })
         }
 
-def get_alternative_sizes(primary_size: str) -> list:
-    """
-    Suggest alternative sizes
-    """
-    size_order = ['XS', 'S', 'M', 'L', 'XL', 'XXL']
-    idx = size_order.index(primary_size)
-    
-    alternatives = []
-    if idx > 0:
-        alternatives.append(size_order[idx - 1])
-    if idx < len(size_order) - 1:
-        alternatives.append(size_order[idx + 1])
-    
-    return alternatives
+# All traditional functions removed - pure AWS Bedrock AI system

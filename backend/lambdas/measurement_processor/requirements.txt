@@ -1,4 +1,10 @@
-boto3==1.26.137
-opencv-python-headless==4.7.0.72
-mediapipe==0.10.0
-numpy==1.24.3
+# Pure Amazon Rekognition dependencies
+# AWS SDK for Rekognition API
+boto3==1.34.34
+botocore==1.34.34
+
+# Image processing
+Pillow==10.0.1
+
+# Standard utilities
+typing-extensions==4.8.0
